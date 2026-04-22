@@ -937,6 +937,43 @@
   opacity: 0.8;
 }
 
+.physics-blackhole {
+  position: fixed;
+  border-radius: 50%;
+  background: radial-gradient(circle at 30% 30%, #2a0040 0%, #000 50%, #000 100%);
+  box-shadow: 0 0 20px 8px rgba(138, 43, 226, 0.6),
+              0 0 50px 20px rgba(138, 43, 226, 0.3),
+              0 0 100px 40px rgba(138, 43, 226, 0.1),
+              inset 0 0 30px rgba(0, 0, 0, 0.9);
+  pointer-events: auto;
+  cursor: grab;
+  z-index: 99999;
+  transform: translate(-50%, -50%);
+  animation: blackholePulse 2s ease-in-out infinite;
+}
+
+@keyframes blackholePulse {
+  0%, 100% {
+    box-shadow: 0 0 20px 8px rgba(138, 43, 226, 0.6),
+                0 0 50px 20px rgba(138, 43, 226, 0.3),
+                0 0 100px 40px rgba(138, 43, 226, 0.1),
+                inset 0 0 30px rgba(0, 0, 0, 0.9);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    box-shadow: 0 0 30px 12px rgba(138, 43, 226, 0.8),
+                0 0 70px 30px rgba(138, 43, 226, 0.4),
+                0 0 120px 50px rgba(138, 43, 226, 0.15),
+                inset 0 0 40px rgba(0, 0, 0, 0.95);
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
+
+html.physics-active,
+html.physics-active body {
+  overflow: hidden !important;
+}
+
 @media (max-width: 1024px) {
   .nav-container {
     padding: 12px 20px;

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import Header from './components/Header';
 import Hero from './components/Hero';
 import ArticleContent from './components/ArticleContent';
@@ -9,6 +9,7 @@ import './App.css';
 
 function App() {
   const physicsEngineRef = useRef(null);
+  const isPhysicsActiveRef = useRef(false);
   const [isPhysicsActive, setIsPhysicsActive] = useState(false);
   const [showHint, setShowHint] = useState(true);
 
@@ -17,6 +18,20 @@ function App() {
       setShowHint(false);
     }, 5000);
     return () => clearTimeout(timer);
+  }, []);
+
+  const togglePhysics = useCallback(() => {
+    if (!physicsEngineRef.current) return;
+
+    if (isPhysicsActiveRef.current) {
+      physicsEngineRef.current.stop();
+      isPhysicsActiveRef.current = false;
+      setIsPhysicsActive(false);
+    } else {
+      physicsEngineRef.current.start();
+      isPhysicsActiveRef.current = true;
+      setIsPhysicsActive(true);
+    }
   }, []);
 
   useEffect(() => {
@@ -30,7 +45,7 @@ function App() {
         togglePhysics();
       }
       
-      if (e.key === 'Escape' && isPhysicsActive) {
+      if (e.key === 'Escape' && isPhysicsActiveRef.current) {
         e.preventDefault();
         togglePhysics();
       }
@@ -52,18 +67,7 @@ function App() {
         physicsEngineRef.current.destroy();
       }
     };
-  }, [isPhysicsActive]);
-
-  const togglePhysics = () => {
-    if (!physicsEngineRef.current) return;
-
-    if (isPhysicsActive) {
-      physicsEngineRef.current.stop();
-    } else {
-      physicsEngineRef.current.start();
-    }
-    setIsPhysicsActive(!isPhysicsActive);
-  };
+  }, [togglePhysics]);
 
   return (
     <>

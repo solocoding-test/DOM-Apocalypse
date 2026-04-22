@@ -5,12 +5,8 @@ const {
   World,
   Bodies,
   Body,
-  Events,
   Composite,
   Runner,
-  Render,
-  Mouse,
-  MouseConstraint,
   Vector
 } = Matter;
 
@@ -21,129 +17,160 @@ class DOMPhysicsEngine {
     this.world = this.engine.world;
     this.bodiesMap = new Map();
     this.elementMap = new Map();
-    this.originalStyles = new Map();
+    this.elementData = new Map();
     this.isActive = false;
     this.animationFrameId = null;
-    this.lastTimestamp = 0;
     this.blackhole = null;
     this.blackholeElement = null;
     this.isDraggingBlackhole = false;
     this.mutationObserver = null;
-    this.scheduledUpdates = new Set();
-    this.updateFrameId = null;
     
-    this.world.gravity.y = 0.5;
-    this.world.gravity.scale = 0.002;
+    this.world.gravity.y = 0.8;
+    this.world.gravity.scale = 0.001;
   }
 
-  init(container) {
-    this.container = container;
+  init() {
     this.setupBoundaries();
-    this.setupMutationObserver();
   }
 
   setupBoundaries() {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const thickness = 100;
+    const thickness = 200;
 
     this.ground = Bodies.rectangle(width / 2, height + thickness / 2, width, thickness, {
       isStatic: true,
-      label: 'ground'
+      label: 'ground',
+      friction: 1,
+      restitution: 0.3
     });
 
     this.leftWall = Bodies.rectangle(-thickness / 2, height / 2, thickness, height * 3, {
       isStatic: true,
-      label: 'wall'
+      label: 'wall',
+      friction: 1
     });
 
     this.rightWall = Bodies.rectangle(width + thickness / 2, height / 2, thickness, height * 3, {
       isStatic: true,
-      label: 'wall'
+      label: 'wall',
+      friction: 1
     });
 
     this.ceiling = Bodies.rectangle(width / 2, -thickness / 2, width, thickness, {
       isStatic: true,
-      label: 'ceiling'
+      label: 'ceiling',
+      friction: 1
     });
 
     Composite.add(this.world, [this.ground, this.leftWall, this.rightWall, this.ceiling]);
   }
 
-  setupMutationObserver() {
-    this.mutationObserver = new MutationObserver((mutations) => {
-      if (!this.isActive) return;
-      
-      for (const mutation of mutations) {
-        if (mutation.type === 'childList') {
-          mutation.addedNodes.forEach(node => {
-            if (node.nodeType === Node.ELEMENT_NODE) {
-              this.scheduleElementCheck(node);
-            }
-          });
+  saveElementState(element) {
+    const data = {
+      style: {
+        position: element.style.position,
+        top: element.style.top,
+        left: element.style.left,
+        right: element.style.right,
+        bottom: element.style.bottom,
+        transform: element.style.transform,
+        transition: element.style.transition,
+        zIndex: element.style.zIndex,
+        willChange: element.style.willChange,
+        pointerEvents: element.style.pointerEvents,
+        margin: element.style.margin,
+        marginTop: element.style.marginTop,
+        marginRight: element.style.marginRight,
+        marginBottom: element.style.marginBottom,
+        marginLeft: element.style.marginLeft,
+        display: element.style.display,
+        opacity: element.style.opacity
+      }
+    };
+    
+    this.elementData.set(element, data);
+    return data;
+  }
+
+  restoreElementState(element) {
+    const data = this.elementData.get(element);
+    if (!data) return;
+    
+    element.style.position = data.style.position;
+    element.style.top = data.style.top;
+    element.style.left = data.style.left;
+    element.style.right = data.style.right;
+    element.style.bottom = data.style.bottom;
+    element.style.transform = data.style.transform;
+    element.style.transition = data.style.transition;
+    element.style.zIndex = data.style.zIndex;
+    element.style.willChange = data.style.willChange;
+    element.style.pointerEvents = data.style.pointerEvents;
+    element.style.margin = data.style.margin;
+    element.style.marginTop = data.style.marginTop;
+    element.style.marginRight = data.style.marginRight;
+    element.style.marginBottom = data.style.marginBottom;
+    element.style.marginLeft = data.style.marginLeft;
+    element.style.display = data.style.display;
+    element.style.opacity = data.style.opacity;
+  }
+
+  shouldCaptureElement(element) {
+    const tag = element.tagName.toLowerCase();
+    
+    const containerTags = ['html', 'body', 'head', 'script', 'style', 'link', 'meta', 'title', 'noscript'];
+    if (containerTags.includes(tag)) return false;
+    
+    const layoutTags = ['main', 'header', 'footer', 'nav', 'aside', 'section', 'article'];
+    const isLayoutContainer = layoutTags.includes(tag) && 
+                              element.children.length > 3 &&
+                              !this.isTextElement(element);
+    
+    if (isLayoutContainer) {
+      const width = element.offsetWidth;
+      const height = element.offsetHeight;
+      if (width > window.innerWidth * 0.7 && height > 200) {
+        return false;
+      }
+    }
+    
+    if (element.closest('[data-physics-ignore]')) return false;
+    
+    if (element.classList.contains('physics-blackhole')) return false;
+    if (element.classList.contains('physics-hint-banner')) return false;
+    if (element.classList.contains('physics-active-indicator')) return false;
+    
+    const rect = element.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return false;
+    
+    if (rect.width > window.innerWidth * 0.95 && rect.height > window.innerHeight * 0.95) return false;
+    
+    return true;
+  }
+
+  isTextElement(element) {
+    const textTags = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'span', 'a', 'li', 'code', 'pre', 'blockquote', 'figcaption', 'button', 'label'];
+    if (textTags.includes(element.tagName.toLowerCase())) return true;
+    
+    if (element.childNodes.length > 0) {
+      for (const node of element.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE && node.textContent.trim().length > 3) {
+          return true;
         }
       }
-    });
-
-    this.mutationObserver.observe(document.body, {
-      childList: true,
-      subtree: true
-    });
-  }
-
-  scheduleElementCheck(element) {
-    this.scheduledUpdates.add(element);
-    if (!this.updateFrameId) {
-      this.updateFrameId = requestAnimationFrame(() => {
-        this.processScheduledUpdates();
-      });
-    }
-  }
-
-  processScheduledUpdates() {
-    this.scheduledUpdates.forEach(element => {
-      this.checkAndAddElement(element);
-    });
-    this.scheduledUpdates.clear();
-    this.updateFrameId = null;
-  }
-
-  checkAndAddElement(element) {
-    if (this.elementMap.has(element)) return;
-    
-    const selectors = ['div', 'img', 'p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'button', 'li', 'header', 'section', 'article', 'aside', 'footer', 'nav', 'ul', 'ol', 'pre', 'code', 'blockquote', 'figure', 'figcaption'];
-    
-    if (selectors.some(sel => element.matches && element.matches(sel))) {
-      this.createBodyForElement(element);
     }
     
-    element.querySelectorAll && element.querySelectorAll(selectors.join(', ')).forEach(child => {
-      if (!this.elementMap.has(child)) {
-        this.createBodyForElement(child);
-      }
-    });
+    return false;
   }
 
   createBodyForElement(element) {
-    if (this.elementMap.has(element)) return;
-    if (element.closest('[data-physics-ignore]')) return;
-    if (element === this.blackholeElement) return;
+    if (this.elementMap.has(element)) return null;
+    if (!this.shouldCaptureElement(element)) return null;
     
     const rect = element.getBoundingClientRect();
-    if (rect.width < 5 || rect.height < 5) return;
-    if (rect.width > window.innerWidth * 0.9 && rect.height > window.innerHeight * 0.9) return;
     
-    const originalStyle = {
-      position: element.style.position,
-      top: element.style.top,
-      left: element.style.left,
-      transform: element.style.transform,
-      transition: element.style.transition,
-      zIndex: element.style.zIndex,
-      willChange: element.style.willChange,
-      pointerEvents: element.style.pointerEvents
-    };
-    this.originalStyles.set(element, originalStyle);
+    this.saveElementState(element);
     
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
@@ -153,25 +180,15 @@ class DOMPhysicsEngine {
     
     const bodyOptions = {
       friction: friction,
-      frictionAir: 0.02,
-      restitution: 0.3,
+      frictionAir: 0.01,
+      restitution: 0.5,
       density: density,
       label: element.tagName.toLowerCase(),
-      isStatic: false
+      isStatic: false,
+      sleepThreshold: 30
     };
     
-    let body;
-    if (element.tagName === 'IMG' || element.querySelector('img')) {
-      body = Bodies.rectangle(centerX, centerY, rect.width, rect.height, bodyOptions);
-    } else if (this.isTextElement(element)) {
-      body = Bodies.rectangle(centerX, centerY, rect.width, rect.height, {
-        ...bodyOptions,
-        density: density * 0.7,
-        frictionAir: 0.03
-      });
-    } else {
-      body = Bodies.rectangle(centerX, centerY, rect.width, rect.height, bodyOptions);
-    }
+    const body = Bodies.rectangle(centerX, centerY, rect.width, rect.height, bodyOptions);
     
     this.bodiesMap.set(body, element);
     this.elementMap.set(element, body);
@@ -180,10 +197,17 @@ class DOMPhysicsEngine {
     element.style.top = '0';
     element.style.left = '0';
     element.style.margin = '0';
+    element.style.marginTop = '0';
+    element.style.marginRight = '0';
+    element.style.marginBottom = '0';
+    element.style.marginLeft = '0';
     element.style.transition = 'none';
     element.style.willChange = 'transform';
     element.style.pointerEvents = 'none';
     element.style.zIndex = '1000';
+    
+    const originalTransform = `translate(${rect.left}px, ${rect.top}px)`;
+    element.style.transform = originalTransform;
     
     if (element.parentElement && element.parentElement !== document.body) {
       const placeholder = document.createElement('div');
@@ -201,41 +225,34 @@ class DOMPhysicsEngine {
     return body;
   }
 
-  isTextElement(element) {
-    const textTags = ['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'SPAN', 'A', 'LI', 'CODE', 'PRE', 'BLOCKQUOTE'];
-    return textTags.includes(element.tagName) || 
-           (element.childNodes.length > 0 && 
-            Array.from(element.childNodes).some(n => n.nodeType === Node.TEXT_NODE && n.textContent.trim()));
-  }
-
   calculateDensity(element) {
     const tag = element.tagName.toLowerCase();
-    if (['img', 'video', 'figure'].includes(tag)) return 0.005;
-    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) return 0.003;
-    if (['p', 'span', 'a', 'li', 'code', 'pre'].includes(tag)) return 0.001;
-    if (['button', 'input', 'select'].includes(tag)) return 0.004;
-    return 0.002;
+    if (['img', 'video', 'figure', 'canvas'].includes(tag)) return 0.01;
+    if (['h1', 'h2', 'h3', 'h4', 'h5', 'h6'].includes(tag)) return 0.004;
+    if (['button', 'input', 'select', 'textarea'].includes(tag)) return 0.008;
+    if (['p', 'span', 'a', 'li', 'code', 'pre', 'blockquote'].includes(tag)) return 0.002;
+    return 0.005;
   }
 
   calculateFriction(element) {
     const tag = element.tagName.toLowerCase();
-    if (['img', 'video'].includes(tag)) return 0.1;
-    if (['button', 'a', 'span'].includes(tag)) return 0.05;
+    if (['img', 'video'].includes(tag)) return 0.05;
+    if (['button', 'a', 'span'].includes(tag)) return 0.02;
     return 0.1;
   }
 
   applyInitialImpulse(body, element) {
-    const randomAngle = Math.random() * Math.PI * 2;
-    const randomForce = 0.01 + Math.random() * 0.05;
+    const randomAngle = (Math.random() - 0.5) * Math.PI;
+    const randomForce = 0.001 + Math.random() * 0.003;
     
     const force = {
-      x: Math.cos(randomAngle) * randomForce,
-      y: Math.sin(randomAngle) * randomForce
+      x: Math.cos(randomAngle) * randomForce * body.mass,
+      y: -Math.abs(Math.sin(randomAngle)) * randomForce * body.mass * 2
     };
     
     Body.applyForce(body, body.position, force);
     
-    const randomTorque = (Math.random() - 0.5) * 0.02;
+    const randomTorque = (Math.random() - 0.5) * 0.01;
     Body.setAngularVelocity(body, randomTorque);
   }
 
@@ -248,55 +265,47 @@ class DOMPhysicsEngine {
       'a',
       'button',
       'li',
-      'header',
-      'section',
-      'article',
-      'aside',
-      'footer',
-      'nav',
-      'ul:not([data-physics-ignore])',
-      'ol',
       'pre',
       'code',
       'blockquote',
       'figure',
       'figcaption',
-      'span:not([data-physics-ignore])'
+      'span:not([data-physics-ignore])',
+      'input',
+      'select',
+      'textarea',
+      'label'
     ];
     
     const elements = document.querySelectorAll(selectors.join(', '));
     
-    const sortedElements = Array.from(elements).sort((a, b) => {
-      return (b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
-    });
-    
-    const uniqueElements = [];
+    const leafElements = [];
     const seen = new Set();
     
-    for (const element of sortedElements) {
-      let hasPhysicsParent = false;
-      let parent = element.parentElement;
-      while (parent) {
-        if (seen.has(parent)) {
-          hasPhysicsParent = true;
+    for (const element of elements) {
+      if (seen.has(element)) continue;
+      
+      let isLeaf = true;
+      for (const child of element.querySelectorAll(selectors.join(', '))) {
+        if (this.shouldCaptureElement(child)) {
+          isLeaf = false;
           break;
         }
-        parent = parent.parentElement;
       }
       
-      if (!hasPhysicsParent && !seen.has(element)) {
-        uniqueElements.push(element);
+      if (isLeaf && this.shouldCaptureElement(element)) {
+        leafElements.push(element);
         seen.add(element);
       }
     }
     
-    uniqueElements.forEach(element => {
+    for (const element of leafElements) {
       try {
         this.createBodyForElement(element);
       } catch (e) {
         console.warn('Failed to create body for element:', element, e);
       }
-    });
+    }
   }
 
   createBlackhole(x, y) {
@@ -304,14 +313,11 @@ class DOMPhysicsEngine {
       this.removeBlackhole();
     }
     
-    const radius = 50;
+    const radius = 40;
     
     this.blackhole = Bodies.circle(x, y, radius, {
       isStatic: true,
-      label: 'blackhole',
-      render: {
-        fillStyle: '#000'
-      }
+      label: 'blackhole'
     });
     
     const element = document.createElement('div');
@@ -321,19 +327,21 @@ class DOMPhysicsEngine {
       width: ${radius * 2}px;
       height: ${radius * 2}px;
       border-radius: 50%;
-      background: radial-gradient(circle, #000 0%, #1a0033 50%, transparent 70%);
-      box-shadow: 0 0 30px 10px rgba(138, 43, 226, 0.5),
-                  0 0 60px 20px rgba(138, 43, 226, 0.3),
-                  inset 0 0 30px rgba(0, 0, 0, 0.8);
+      background: radial-gradient(circle at 30% 30%, #2a0040 0%, #000 50%, #000 100%);
+      box-shadow: 0 0 20px 8px rgba(138, 43, 226, 0.6),
+                  0 0 50px 20px rgba(138, 43, 226, 0.3),
+                  0 0 100px 40px rgba(138, 43, 226, 0.1),
+                  inset 0 0 30px rgba(0, 0, 0, 0.9);
       pointer-events: auto;
       cursor: grab;
-      z-index: 9999;
+      z-index: 99999;
       transform: translate(-50%, -50%);
       animation: blackholePulse 2s ease-in-out infinite;
     `;
     
     element.addEventListener('mousedown', (e) => {
       e.preventDefault();
+      e.stopPropagation();
       this.isDraggingBlackhole = true;
       element.style.cursor = 'grabbing';
     });
@@ -373,8 +381,8 @@ class DOMPhysicsEngine {
     if (!this.blackhole) return;
     
     const blackholePos = this.blackhole.position;
-    const gravityStrength = 0.008;
-    const maxDistance = 400;
+    const gravityStrength = 0.015;
+    const maxDistance = 500;
     
     this.bodiesMap.forEach((element, body) => {
       if (body.isStatic) return;
@@ -383,17 +391,19 @@ class DOMPhysicsEngine {
       const dy = blackholePos.y - body.position.y;
       const distance = Math.sqrt(dx * dx + dy * dy);
       
-      if (distance < 20) {
-        Body.setPosition(body, {
-          x: blackholePos.x + (Math.random() - 0.5) * 10,
-          y: blackholePos.y + (Math.random() - 0.5) * 10
+      if (distance < 30) {
+        const angle = Math.random() * Math.PI * 2;
+        const escapeForce = 0.005 * body.mass;
+        Body.setVelocity(body, {
+          x: Math.cos(angle) * escapeForce * 10,
+          y: Math.sin(angle) * escapeForce * 10 - 2
         });
-        Body.setVelocity(body, { x: 0, y: 0 });
+        Body.setAngularVelocity(body, (Math.random() - 0.5) * 0.1);
         return;
       }
       
       if (distance < maxDistance) {
-        const force = gravityStrength / (distance * distance) * 10000;
+        const force = gravityStrength / (distance * distance) * 50000 * body.mass;
         const angle = Math.atan2(dy, dx);
         
         const gravityForce = {
@@ -403,7 +413,7 @@ class DOMPhysicsEngine {
         
         Body.applyForce(body, body.position, gravityForce);
         
-        const torque = (Math.random() - 0.5) * 0.001;
+        const torque = (Math.random() - 0.5) * 0.0005;
         Body.setAngularVelocity(body, body.angularVelocity + torque);
       }
     });
@@ -439,13 +449,12 @@ class DOMPhysicsEngine {
     
     this.captureAllElements();
     
-    this.createBlackhole(window.innerWidth / 2, window.innerHeight / 2);
+    this.createBlackhole(window.innerWidth / 2, window.innerHeight / 3);
     
     this.setupMouseInteraction();
     
     Runner.run(this.runner, this.engine);
     
-    this.lastTimestamp = performance.now();
     this.syncLoop();
     
     document.documentElement.classList.add('physics-active');
@@ -470,30 +479,29 @@ class DOMPhysicsEngine {
       this.mouseCleanup = null;
     }
     
-    this.bodiesMap.forEach((element, body) => {
+    const bodies = Array.from(this.bodiesMap.keys());
+    
+    for (const body of bodies) {
       Composite.remove(this.world, body);
       
-      const originalStyle = this.originalStyles.get(element);
-      if (originalStyle) {
-        element.style.position = originalStyle.position;
-        element.style.top = originalStyle.top;
-        element.style.left = originalStyle.left;
-        element.style.transform = originalStyle.transform;
-        element.style.transition = originalStyle.transition;
-        element.style.zIndex = originalStyle.zIndex;
-        element.style.willChange = originalStyle.willChange;
-        element.style.pointerEvents = originalStyle.pointerEvents;
+      const element = this.bodiesMap.get(body);
+      if (element && element.isConnected) {
+        this.restoreElementState(element);
+        
+        if (element.physicsPlaceholder) {
+          try {
+            element.physicsPlaceholder.parentNode.replaceChild(element, element.physicsPlaceholder);
+          } catch (e) {
+            console.warn('Failed to restore element position:', e);
+          }
+          delete element.physicsPlaceholder;
+        }
       }
-      
-      if (element.physicsPlaceholder) {
-        element.physicsPlaceholder.parentNode.replaceChild(element, element.physicsPlaceholder);
-        delete element.physicsPlaceholder;
-      }
-    });
+    }
     
     this.bodiesMap.clear();
     this.elementMap.clear();
-    this.originalStyles.clear();
+    this.elementData.clear();
     
     document.documentElement.classList.remove('physics-active');
   }
@@ -523,13 +531,19 @@ class DOMPhysicsEngine {
   updateBoundaries() {
     const width = window.innerWidth;
     const height = window.innerHeight;
-    const thickness = 100;
+    const thickness = 200;
     
     if (this.ground) {
       Body.setPosition(this.ground, { x: width / 2, y: height + thickness / 2 });
     }
     if (this.rightWall) {
       Body.setPosition(this.rightWall, { x: width + thickness / 2, y: height / 2 });
+    }
+    if (this.leftWall) {
+      Body.setPosition(this.leftWall, { x: -thickness / 2, y: height / 2 });
+    }
+    if (this.ceiling) {
+      Body.setPosition(this.ceiling, { x: width / 2, y: -thickness / 2 });
     }
   }
 
@@ -545,27 +559,5 @@ class DOMPhysicsEngine {
     Engine.clear(this.engine);
   }
 }
-
-const style = document.createElement('style');
-style.textContent = `
-  @keyframes blackholePulse {
-    0%, 100% {
-      box-shadow: 0 0 30px 10px rgba(138, 43, 226, 0.5),
-                  0 0 60px 20px rgba(138, 43, 226, 0.3),
-                  inset 0 0 30px rgba(0, 0, 0, 0.8);
-    }
-    50% {
-      box-shadow: 0 0 40px 15px rgba(138, 43, 226, 0.7),
-                  0 0 80px 30px rgba(138, 43, 226, 0.4),
-                  inset 0 0 40px rgba(0, 0, 0, 0.9);
-    }
-  }
-  
-  html.physics-active,
-  html.physics-active body {
-    overflow: hidden !important;
-  }
-`;
-document.head.appendChild(style);
 
 export default DOMPhysicsEngine;
